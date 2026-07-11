@@ -1,0 +1,49 @@
+# Gradle
+.gradle/
+**/build/
+build-logic/**/build/
+
+# Eclipse / VS Code Java output dirs
+**/bin/
+!gradle/wrapper/
+
+# Kotlin
+.kotlin/
+
+# Android build outputs / IDE-generated
+local.properties
+*.apk
+*.aar
+*.ap_
+*.aab
+*.dex
+*.class
+/target/
+/out/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+
+# Keystores / signing
+*.jks
+*.keystore
+
+# Ruby / Fastlane (bundler)
+.bundle/
+vendor/bundle/
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/test_output
+
+# Logs
+*.log

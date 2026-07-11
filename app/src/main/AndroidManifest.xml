@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The LiteRT-LM SDK declares minSdk 23 (> the app's 21). We keep minSdk 21 and guard the
+         LLM at runtime (Build.VERSION checks) with the rule-based reflection as the fallback on
+         older devices, so this override is safe. -->
+    <uses-sdk tools:overrideLibrary="com.google.ai.edge.litertlm" />
+
+    <!-- Special access: reading app usage. Not a runtime permission — granted only in
+         Settings (ACTION_USAGE_ACCESS_SETTINGS); the app probes it via AppOpsManager. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Story Highlights call the Gemini image/text API ("Nano Banana 2 Lite"). This is the
+         only outbound-network feature; everything else stays on-device. With no API key set,
+         the SDK falls back to fully on-device analysis + procedural art and makes no requests. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Android 11+ package visibility, so PackageManager can resolve app labels/categories
+         and launcher packages for the usage summary. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".App"
+        android:allowBackup="true"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.BaseApp"
+        tools:targetApi="31">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.BaseApp.Starting">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Notification signal capture (counts/timings only, never content). The class lives in
+             :repository; the user enables it via ACTION_NOTIFICATION_LISTENER_SETTINGS. -->
+        <service
+            android:name="com.base.repository.notifications.RiverbloomNotificationListenerService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

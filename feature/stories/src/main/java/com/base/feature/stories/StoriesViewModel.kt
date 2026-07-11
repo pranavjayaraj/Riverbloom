@@ -84,10 +84,14 @@ class StoriesViewModel @Inject constructor(
         ensureGenerated()
     }
 
-    /** Generate the currently visible story if it hasn't been generated (or isn't already running). */
+    /**
+     * Generate the currently visible story if it isn't fully generated yet — i.e. it has no
+     * headline, or its image is still missing (so a failed image retries next time it's shown) —
+     * and isn't already running.
+     */
     private fun ensureGenerated() = intent {
         val story = state.current ?: return@intent
-        if (story.isGenerated) return@intent
+        if (story.isGenerated && story.imageBase64 != null) return@intent
         if (!inFlight.add(story.dateString)) return@intent
 
         reduce { state.copy(generatingDate = story.dateString) }

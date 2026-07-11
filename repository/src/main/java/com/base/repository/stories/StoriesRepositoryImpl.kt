@@ -75,14 +75,28 @@ class StoriesRepositoryImpl @Inject constructor(
         runCatching {
             val story = dao.getStoryByDate(dateString)
                 ?: error("No story cached for $dateString")
-            if (story.isGenerated) return@runCatching story.toDomain()
 
-            val analysis = client.analyzeDay(story)                 // never throws — has a fallback
-            val image = client.generateImage(analysis.visualPrompt) // null when unavailable
+            // Fully done (headline + image) → return cached, no API calls.
+            if (story.isGenerated && story.imageBase64 != null) return@runCatching story.toDomain()
+
+            // Reuse the cached headline/prompt if we already have them (only the image is missing);
+            // otherwise generate the text analysis. This lets a day whose image failed retry the
+            // image alone next time it's viewed, without re-billing the text model.
+            val analysis = if (story.isGenerated && !story.visualPrompt.isNullOrBlank()) {
+                NanoBananaAnalysis(
+                    analysisText = story.headline.orEmpty(),
+                    illustrationType = story.vibe,
+                    visualPrompt = story.visualPrompt,
+                )
+            } else {
+                client.analyzeDay(story) // never throws — has a fallback
+            }
+
+            val image = story.imageBase64 ?: client.generateImage(analysis.visualPrompt)
             val updated = story.copy(
                 isGenerated = true,
                 vibe = analysis.illustrationType,
-                headline = analysis.analysisText,
+                headline = analysis.analysisText.ifBlank { story.headline },
                 visualPrompt = analysis.visualPrompt,
                 imageBase64 = image,
                 timestamp = System.currentTimeMillis(),

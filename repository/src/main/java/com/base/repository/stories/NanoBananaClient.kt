@@ -2,16 +2,19 @@ package com.base.repository.stories
 
 import android.util.Log
 import com.base.model.domain.model.StoryVibe
+import com.squareup.moshi.Json
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.Header
 import retrofit2.http.POST
-import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 
 // ── Gemini REST payloads ─────────────────────────────────────────────────────
@@ -22,11 +25,28 @@ data class GenerateContentRequest(
     val systemInstruction: Content? = null,
 )
 
-data class Content(val parts: List<Part>)
+data class Content(val parts: List<Part>? = null)
 
-data class Part(val text: String? = null, val inlineData: InlineData? = null)
+/**
+ * A content part. The Gemini REST response has been observed returning inline image bytes under
+ * either camelCase (`inlineData`) or snake_case (`inline_data`) depending on endpoint/version, so
+ * we accept both and expose the winner via [image].
+ */
+data class Part(
+    val text: String? = null,
+    @Json(name = "inlineData") val inlineData: InlineData? = null,
+    @Json(name = "inline_data") val inlineDataSnake: InlineData? = null,
+) {
+    val image: InlineData? get() = inlineData ?: inlineDataSnake
+}
 
-data class InlineData(val mimeType: String, val data: String)
+data class InlineData(
+    @Json(name = "mimeType") val mimeType: String? = null,
+    @Json(name = "mime_type") val mimeTypeSnake: String? = null,
+    val data: String? = null,
+) {
+    val type: String get() = mimeType ?: mimeTypeSnake ?: ""
+}
 
 data class GenerationConfig(
     val responseMimeType: String? = null,
@@ -48,13 +68,13 @@ data class NanoBananaAnalysis(
 private interface GeminiApiService {
     @POST("v1beta/models/gemini-2.5-flash:generateContent")
     suspend fun generateContent(
-        @Query("key") apiKey: String,
+        @Header("x-goog-api-key") apiKey: String,
         @Body request: GenerateContentRequest,
     ): GenerateContentResponse
 
     @POST("v1beta/models/gemini-2.5-flash-image:generateContent")
     suspend fun generateImage(
-        @Query("key") apiKey: String,
+        @Header("x-goog-api-key") apiKey: String,
         @Body request: GenerateContentRequest,
     ): GenerateContentResponse
 }
@@ -74,7 +94,14 @@ class NanoBananaClient(private val apiKey: String) {
     private val analysisAdapter = moshi.adapter(NanoBananaAnalysis::class.java)
 
     private val service: GeminiApiService by lazy {
+        // Logs the full request/response bodies to Logcat (tag "NanoBananaClient") so image-gen
+        // failures are diagnosable. The API key travels as a query param; it's redacted below.
+        val logging = HttpLoggingInterceptor { message -> Log.d(TAG, message) }.apply {
+            level = HttpLoggingInterceptor.Level.BODY
+            redactHeader("x-goog-api-key")
+        }
         val client = OkHttpClient.Builder()
+            .addInterceptor(logging)
             .connectTimeout(45, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(45, TimeUnit.SECONDS)
@@ -132,7 +159,7 @@ class NanoBananaClient(private val apiKey: String) {
             // Constrain the model's illustration choice to a vibe the UI can actually draw.
             parsed.copy(illustrationType = StoryVibe.sanitize(parsed.illustrationType))
         } catch (e: Exception) {
-            Log.e(TAG, "analyzeDay failed, using on-device fallback: ${e.message}", e)
+            Log.e(TAG, "analyzeDay failed, using on-device fallback: ${errorDetail(e)}", e)
             localFallback(story)
         }
     }
@@ -145,14 +172,28 @@ class NanoBananaClient(private val apiKey: String) {
             generationConfig = GenerationConfig(responseModalities = listOf("TEXT", "IMAGE")),
         )
         try {
-            service.generateImage(apiKey, request)
+            val parts = service.generateImage(apiKey, request)
                 .candidates?.firstOrNull()?.content?.parts
-                ?.firstOrNull { it.inlineData?.mimeType?.startsWith("image/") == true }
-                ?.inlineData?.data
+            // Prefer a part explicitly typed image/*; fall back to any inline data with bytes.
+            val image = parts?.firstOrNull { it.image?.type?.startsWith("image/") == true }?.image
+                ?: parts?.firstOrNull { it.image?.data != null }?.image
+            if (image?.data == null) {
+                Log.w(TAG, "generateImage: no image part in response (parts=${parts?.size ?: 0})")
+            }
+            image?.data
         } catch (e: Exception) {
-            Log.e(TAG, "generateImage failed: ${e.message}", e)
+            Log.e(TAG, "generateImage failed: ${errorDetail(e)}", e)
             null
         }
+    }
+
+    /** Human-readable failure reason, including the HTTP status + error body for API errors. */
+    private fun errorDetail(e: Throwable): String = when (e) {
+        is HttpException -> {
+            val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
+            "HTTP ${e.code()} ${e.message()} — ${body?.take(500) ?: "no body"}"
+        }
+        else -> e.message ?: e.javaClass.simpleName
     }
 
     private fun localFallback(story: UsageStoryEntity): NanoBananaAnalysis {

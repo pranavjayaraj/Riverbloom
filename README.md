@@ -1,5 +1,7 @@
 # Riverbloom 🌱
 
+https://cerebralvalley.ai/e/google-deepmind-bangalore-hackathon/hackathon/gallery?project=7
+
 A privacy-first **digital wellbeing** Android app that turns your phone-usage data into warm, judgement-free daily reflections — powered by an **on-device LLM** (Gemma via LiteRT-LM), so your behavioural data never leaves your phone.
 
 Built as a showcase of a modern, multi-module Android architecture: **Jetpack Compose · MVI (Orbit) · Hilt · Clean Architecture · Convention Plugins**.
